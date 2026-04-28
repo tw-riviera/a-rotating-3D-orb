@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Thinking</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #0a0a0f;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+
+        canvas {
+            border-radius: 12px;
+            box-shadow: 
+                0 0 60px rgba(0, 200, 255, 0.08),
+                0 0 120px rgba(0, 150, 255, 0.04),
+                inset 0 0 60px rgba(0, 0, 0, 0.3);
+            background: radial-gradient(ellipse at center, #0d1117 0%, #050508 100%);
+        }
+
+        .status-container {
+            margin-top: 24px;
+            height: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .status-text {
+            color: #7dd3fc;
+            font-size: 13px;
+            font-weight: 400;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            opacity: 0;
+            transition: opacity 0.4s ease;
+            text-shadow: 0 0 20px rgba(125, 211, 252, 0.4);
+        }
+
+        .status-text.visible {
+            opacity: 1;
+        }
+
+        .status-text::before {
+            content: '⟡ ';
+            color: #38bdf8;
+        }
+
+        .glow-orb {
+            position: absolute;
+            width: 600px;
+            height: 600px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(0, 200, 255, 0.03) 0%, transparent 70%);
+            pointer-events: none;
+            animation: breathe 4s ease-in-out infinite;
+        }
+
+        @keyframes breathe {
+            0%, 100% { transform: scale(1); opacity: 0.5; }
+            50% { transform: scale(1.1); opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div class="glow-orb"></div>
+    <canvas id="canvas" width="800" height="800"></canvas>
+    <div class="status-container">
+        <div class="status-text" id="statusText">Analyzing context...</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const statusText = document.getElementById('statusText');
+
+        // Core sphere parameters
+        const CX = 400;
+        const CY = 400;
+        const RADIUS = 180;
+
+        // Tasks that cycle
+        const tasks = [
+            "Analyzing context...",
+            "Searching vector space...",
+            "Optimizing response...",
+            "Weighting attention maps...",
+            "Tokenizing patterns...",
+            "Refining probabilities...",
+            "Synthesizing concepts...",
+            "Calibrating outputs..."
+        ];
+
+        // 3D rotation state
+        let rotX = 0;
+        let rotY = 0;
+        let rotZ = 0;
+
+        // Particles on the sphere surface (fibonacci sphere distribution)
+        const sphereParticles = [];
+        const SPHERE_COUNT = 400;
+        const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+        for (let i = 0; i < SPHERE_COUNT; i++) {
+            const y = 1 - (i / (SPHERE_COUNT - 1)) * 2;
+            const r = Math.sqrt(1 - y * y);
+            const theta = goldenAngle * i;
+            sphereParticles.push({
+                x: r * Math.cos(theta),
+                y: y,
+                z: r * Math.sin(theta),
+                baseSize: 1.2 + Math.random() * 1.5,
+                pulsePhase: Math.random() * Math.PI * 2,
+                pulseSpeed: 0.5 + Math.random() * 1.5,
+                brightness: 0.3 + Math.random() * 0.7
+            });
+        }
+
+        // Orbiting ring particles
+        const rings = [
+            { count: 60,  radius: 220, speed: 0.004,  tiltX: 0.3, tiltZ: 0.2,  color: '#7dd3fc', size: 2 },
+            { count: 45,  radius: 260, speed: -0.003, tiltX: -0.4, tiltZ: 0.5, color: '#38bdf8', size: 1.8 },
+            { count: 30,  radius: 200, speed: 0.006,  tiltX: 0.6, tiltZ: -0.3, color: '#a5f3fc', size: 1.5 },
+            { count: 50,  radius: 290, speed: 0.002,  tiltX: 0.1, tiltZ: 0.8, color: '#0ea5e9', size: 1.6 },
+            { count: 25,  radius: 180, speed: -0.005, tiltX: -0.7, tiltZ: 0.4, color: '#e0f2fe', size: 2.2 }
+        ];
+
+        const ringParticles = [];
+        rings.forEach((ring, ringIdx) => {
+            for (let i = 0; i < ring.count; i++) {
+                const angle = (i / ring.count) * Math.PI * 2;
+                ringParticles.push({
+                    ringIdx,
+                    angle,
+                    ...ring
+                });
+            }
+        });
+
+        // Surface pulses (waves that travel across the sphere)
+        const pulses = [];
+        const MAX_PULSES = 3;
+
+        function spawnPulse() {
+            if (pulses.length >= MAX_PULSES) return;
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.random() * Math.PI;
+            pulses.push({
+                theta,
+                phi,
+                age: 0,
+                maxAge: 120 + Math.random() * 60,
+                speed: 0.02 + Math.random() * 0.02,
+                color: Math.random() > 0.5 ? '#7dd3fc' : '#38bdf8'
+            });
+        }
+
+        // 3D rotation helpers
+        function rotatePoint(x, y, z, rx, ry, rz) {
+            // Rotate around X
+            let y1 = y * Math.cos(rx) - z * Math.sin(rx);
+            let z1 = y * Math.sin(rx) + z * Math.cos(rx);
+            // Rotate around Y
+            let x2 = x * Math.cos(ry) + z1 * Math.sin(ry);
+            let z2 = -x * Math.sin(ry) + z1 * Math.cos(ry);
+            // Rotate around Z
+            let x3 = x2 * Math.cos(rz) - y1 * Math.sin(rz);
+            let y3 = x2 * Math.sin(rz) + y1 * Math.cos(rz);
+            return { x: x3, y: y3, z: z2 };
+        }
+
+        function project(x, y, z) {
+            const fov = 600;
+            const distance = 400;
+            const scale = fov / (distance - z);
+            return {
+                x: CX + x * scale,
+                y: CY + y * scale,
+                scale: scale,
+                z: z
+            };
+        }
+
+        // Draw the core orb (glowing sphere)
+        function drawCoreOrb(time) {
+            const gradient = ctx.createRadialGradient(CX, CY, 0, CX, CY, RADIUS * 1.2);
+            gradient.addColorStop(0, 'rgba(56, 189, 248, 0.08)');
+            gradient.addColorStop(0.5, 'rgba(14, 165, 233, 0.04)');
+            gradient.addColorStop(1, 'rgba(14, 165, 233, 0)');
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(CX, CY, RADIUS * 1.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Inner bright core
+            const coreGrad = ctx.createRadialGradient(CX, CY, 0, CX, CY, RADIUS * 0.4);
+            coreGrad.addColorStop(0, 'rgba(125, 211, 252, 0.15)');
+            coreGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.05)');
+            coreGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+            ctx.fillStyle = coreGrad;
+            ctx.beginPath();
+            ctx.arc(CX, CY, RADIUS * 0.4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Draw sphere surface particles
+        function drawSphereParticles(time) {
+            const projected = sphereParticles.map(p => {
+                const rotated = rotatePoint(p.x * RADIUS, p.y * RADIUS, p.z * RADIUS, rotX, rotY, rotZ);
+                const proj = project(rotated.x, rotated.y, rotated.z);
+                return { ...p, ...proj, rx: rotated.x, ry: rotated.y, rz: rotated.z };
+            });
+
+            // Sort by Z for proper depth
+            projected.sort((a, b) => a.z - b.z);
+
+            projected.forEach(p => {
+                const pulse = Math.sin(time * p.pulseSpeed + p.pulsePhase) * 0.5 + 0.5;
+                const size = p.baseSize * p.scale * (0.8 + pulse * 0.4);
+                const alpha = p.brightness * (0.4 + pulse * 0.6) * Math.min(1, (p.z + RADIUS) / (RADIUS * 2));
+
+                if (alpha < 0.05) return;
+
+                ctx.globalAlpha = alpha;
+                ctx.fillStyle = '#7dd3fc';
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Glow for brighter particles
+                if (alpha > 0.5) {
+                    ctx.globalAlpha = alpha * 0.3;
+                    ctx.fillStyle = '#38bdf8';
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, size * 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+
+            ctx.globalAlpha = 1;
+        }
+
+        // Draw orbiting rings
+        function drawRings(time) {
+            ringParticles.forEach(p => {
+                p.angle += p.speed;
+
+                // Ring position
+                const rx = Math.cos(p.angle) * p.radius;
+                const ry = Math.sin(p.angle) * p.radius;
+                const rz = 0;
+
+                // Apply ring tilt then global rotation
+                const tilted = rotatePoint(rx, ry, rz, p.tiltX, 0, p.tiltZ);
+                const rotated = rotatePoint(tilted.x, tilted.y, tilted.z, rotX, rotY, rotZ);
+                const proj = project(rotated.x, rotated.y, rotated.z);
+
+                const alpha = Math.min(1, (proj.z + 300) / 500);
+                if (alpha < 0.1) return;
+
+                const size = p.size * proj.scale;
+
+                ctx.globalAlpha = alpha * 0.9;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(proj.x, proj.y, size, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Small glow
+                ctx.globalAlpha = alpha * 0.25;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(proj.x, proj.y, size * 2.5, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            ctx.globalAlpha = 1;
+        }
+
+        // Draw traveling pulses on sphere surface
+        function drawPulses(time) {
+            pulses.forEach((pulse, idx) => {
+                pulse.age++;
+                const progress = pulse.age / pulse.maxAge;
+                const waveRadius = progress * Math.PI * 1.5;
+                const waveWidth = 0.3;
+
+                // Spawn particles along the wave ring
+                const steps = 80;
+                for (let i = 0; i < steps; i++) {
+                    const ringAngle = (i / steps) * Math.PI * 2;
+                    const distFromWave = Math.abs(ringAngle - waveRadius) % (Math.PI * 2);
+                    const intensity = Math.max(0, 1 - distFromWave / waveWidth);
+                    if (intensity < 0.01) continue;
+
+                    // Point on sphere at (pulse.theta + ringAngle, pulse.phi + waveRadius * 0.5)
+                    const theta = pulse.theta + ringAngle;
+                    const phi = pulse.phi + Math.sin(ringAngle) * 0.3;
+
+                    const sx = Math.sin(phi) * Math.cos(theta);
+                    const sy = Math.cos(phi);
+                    const sz = Math.sin(phi) * Math.sin(theta);
+
+                    const rotated = rotatePoint(sx * RADIUS, sy * RADIUS, sz * RADIUS, rotX, rotY, rotZ);
+                    const proj = project(rotated.x, rotated.y, rotated.z);
+
+                    const alpha = intensity * (1 - progress) * Math.min(1, (proj.z + RADIUS) / (RADIUS * 1.5));
+                    if (alpha < 0.05) continue;
+
+                    const size = 2 * proj.scale * intensity;
+
+                    ctx.globalAlpha = alpha;
+                    ctx.fillStyle = pulse.color;
+                    ctx.beginPath();
+                    ctx.arc(proj.x, proj.y, size, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+
+            // Remove dead pulses
+            for (let i = pulses.length - 1; i >= 0; i--) {
+                if (pulses[i].age >= pulses[i].maxAge) {
+                    pulses.splice(i, 1);
+                }
+            }
+
+            ctx.globalAlpha = 1;
+        }
+
+        // Draw connecting lines between nearby particles (subtle neural network feel)
+        function drawConnections(time) {
+            const maxDist = 40;
+            const maxConnections = 2;
+
+            // Get projected positions
+            const points = sphereParticles.map(p => {
+                const rotated = rotatePoint(p.x * RADIUS, p.y * RADIUS, p.z * RADIUS, rotX, rotY, rotZ);
+                const proj = project(rotated.x, rotated.y, rotated.z);
+                return { x: proj.x, y: proj.y, z: rotated.z, visible: rotated.z > -50 };
+            }).filter(p => p.visible);
+
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 0.5;
+
+            for (let i = 0; i < points.length; i++) {
+                let connections = 0;
+                for (let j = i + 1; j < points.length && connections < maxConnections; j++) {
+                    const dx = points[i].x - points[j].x;
+                    const dy = points[i].y - points[j].y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < maxDist) {
+                        const alpha = (1 - dist / maxDist) * 0.15;
+                        ctx.globalAlpha = alpha;
+                        ctx.beginPath();
+                        ctx.moveTo(points[i].x, points[i].y);
+                        ctx.lineTo(points[j].x, points[j].y);
+                        ctx.stroke();
+                        connections++;
+                    }
+                }
+            }
+
+            ctx.globalAlpha = 1;
+        }
+
+        // Task cycling
+        let currentTaskIdx = 0;
+        let lastTaskChange = 0;
+        const TASK_INTERVAL = 3000;
+
+        function updateTask(time) {
+            if (time - lastTaskChange > TASK_INTERVAL) {
+                statusText.classList.remove('visible');
+                setTimeout(() => {
+                    currentTaskIdx = (currentTaskIdx + 1) % tasks.length;
+                    statusText.textContent = tasks[currentTaskIdx];
+                    statusText.classList.add('visible');
+                }, 400);
+                lastTaskChange = time;
+            }
+        }
+
+        // Initialize first task
+        setTimeout(() => statusText.classList.add('visible'), 100);
+
+        // Animation loop
+        let startTime = null;
+
+        function animate(timestamp) {
+            if (!startTime) startTime = timestamp;
+            const time = timestamp * 0.001;
+
+            ctx.clearRect(0, 0, 800, 800);
+
+            // Update rotations
+            rotX = time * 0.15;
+            rotY = time * 0.25;
+            rotZ = time * 0.05;
+
+            // Randomly spawn pulses
+            if (Math.random() < 0.02) spawnPulse();
+
+            // Draw layers
+            drawCoreOrb(time);
+            drawRings(time);
+            drawConnections(time);
+            drawSphereParticles(time);
+            drawPulses(time);
+
+            // Update status text
+            updateTask(timestamp);
+
+            requestAnimationFrame(animate);
+        }
+
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>
